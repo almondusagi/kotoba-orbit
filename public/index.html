@@ -167,6 +167,67 @@
         transition: none !important;
       }
     }
+    .hand {
+      display: flex;
+      gap: 6px;
+    }
+    .hand button {
+      padding: 8px 1px;
+      font-size: 13px;
+    }
+    .hand strong {
+      display: block;
+      font-size: 25px;
+    }
+    .hand button:disabled {
+      background: #343862;
+      color: white;
+      opacity: 1;
+    }
+    .deck.many .card,
+    .deck.many .slot {
+      height: 99px;
+    }
+    .deck.many .card span {
+      font-size: 11px;
+    }
+    .card {
+      touch-action: pan-y;
+      overflow-wrap: anywhere;
+    }
+    .choice {
+      display: flex;
+      gap: 5px;
+      margin-bottom: 12px;
+    }
+    .choice button {
+      background: #343862;
+      color: white;
+    }
+    .choice button[aria-pressed="true"] {
+      background: #79efd9;
+      color: #11132e;
+    }
+    body:has(.deck) header {
+      margin-bottom: 0;
+    }
+    main:has(.deck) section {
+      margin: 6px 0;
+      padding: 9px;
+    }
+    main:has(.deck) p {
+      margin: 6px 0;
+    }
+    main:has(.deck) .deck {
+      margin: 5px 0 10px;
+    }
+    body:has(.deck) {
+      padding-top: 5px;
+      padding-bottom: 14px;
+    }
+    main:has(.deck) h2 {
+      margin: 2px;
+    }
   </style>
   <header>
     <span>◌ ✦ ことば軌道</span><button id="sound">♪ 音をオン</button>
@@ -175,7 +236,7 @@
   <main>
     <i>✧</i><i>?</i><i>✦</i>
     <h1>ことば軌道</h1>
-    <b>5人で遊ぶ協力ゲーム</b>
+    <b>2〜5人で遊ぶ協力ゲーム</b>
     <p>
       数字はひみつ。声で例えて、相談しよう。<br />小さい順に並べられたら全員の勝ち！
     </p>
@@ -191,5 +252,5 @@
       </button>
     </section>
   </main>
-  <script src="game.js"></script>
+  <script src="game.js?v=2"></script>
 </html>

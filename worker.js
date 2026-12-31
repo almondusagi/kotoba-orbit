@@ -30,6 +30,8 @@ export class Room {
       g = this.db.get("state"),
       id = s.deserializeAttachment()?.id;
     if (m.action === "enter" && id == null) {
+      if (m.version !== 2)
+        return s.close(4000, "更新があります。ページを再読み込みしてください");
       let { key, name, create } = m;
       if (typeof key !== "string" || !/^[a-f0-9-]{36}$/.test(key))
         return s.close(1008);
@@ -50,6 +52,8 @@ export class Room {
       if (id < 0) {
         if (create && g.names.length)
           return s.close(4000, "コードが使用中です");
+        if (g.round)
+          return s.close(4000, "開始済みです。新しい部屋で参加してください");
         if (g.names.length >= 5) return s.close(4000, "満員です");
         if (
           typeof name !== "string" ||
@@ -61,23 +65,28 @@ export class Room {
         id = g.names.push(name.trim()) - 1;
         g.keys.push(key);
       }
-      s.serializeAttachment({ id });
+      s.serializeAttachment({ id, version: 2 });
     } else {
       if (!g || id == null) return;
+      if (s.deserializeAttachment().version !== 2)
+        return s.close(4000, "ページを再読み込みしてください");
       let { order, open, numbers } = g,
         { action, a, b } = m;
       if (m.round !== g.round) return;
       if (
         action === "deal" &&
         !id &&
-        g.names.length === 5 &&
-        (!g.round || open.length === 5) &&
+        g.names.length >= 2 &&
+        m.players === g.names.length &&
+        [1, 2, 3].includes(m.count) &&
+        (!g.round || open.length === numbers.length) &&
         typeof m.topic === "string" &&
         m.topic.trim() &&
         m.topic.length <= 80
       ) {
         let deck = Array.from({ length: 100 }, (_, i) => i + 1);
-        g.numbers = g.names.map(
+        g.numbers = Array.from(
+          { length: g.names.length * m.count },
           () =>
             deck.splice(
               Math.floor(
@@ -93,8 +102,16 @@ export class Room {
         g.failed = g.lock = false;
         g.topic = m.topic.trim();
       } else if (!g.round) return;
-      else if (!g.lock && action === "place" && !order.includes(id))
-        order.push(id);
+      else if (
+        !g.lock &&
+        action === "place" &&
+        Number.isInteger(a) &&
+        a >= 0 &&
+        a < numbers.length &&
+        a % g.names.length === id &&
+        !order.includes(a)
+      )
+        order.push(a);
       else if (
         !g.lock &&
         action === "move" &&
@@ -108,7 +125,7 @@ export class Room {
       } else if (
         !g.lock &&
         action === "lock" &&
-        order.length === 5 &&
+        order.length === numbers.length &&
         m.rev === g.rev
       )
         g.lock = true;
@@ -130,7 +147,14 @@ export class Room {
     this.db.put("state", g);
     let { keys, numbers, ...view } = g;
     for (let socket of this.ctx.getWebSockets()) {
-      let me = socket.deserializeAttachment()?.id;
+      let peer = socket.deserializeAttachment();
+      if (peer && peer.version !== 2) {
+        try {
+          socket.close(4000, "ページを再読み込みしてください");
+        } catch {}
+        continue;
+      }
+      let me = peer?.id;
       if (me != null)
         try {
           socket.send(
@@ -138,7 +162,7 @@ export class Room {
               ...view,
               me,
               values: numbers.map((n, i) =>
-                i === me || g.open.includes(i) ? n : null,
+                i % g.names.length === me || g.open.includes(i) ? n : null,
               ),
             }),
           );

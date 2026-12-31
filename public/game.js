@@ -5,7 +5,9 @@ const topics =
 const $ = (q) => document.querySelector(q),
   main = $("main"),
   esc = (x) => x.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
-let ac,
+let count = 1,
+  config = false,
+  ac,
   muted = false,
   g,
   ws,
@@ -67,7 +69,9 @@ function enter(r, create) {
     ws = w;
     statusText.textContent = "接続中…";
     w.onopen = () =>
-      w.send(JSON.stringify({ action: "enter", key, name, create }));
+      w.send(
+        JSON.stringify({ action: "enter", version: 2, key, name, create }),
+      );
     w.onclose = (e) => {
       if (ws !== w) return;
       if (e.code === 4000) {
@@ -90,6 +94,11 @@ function enter(r, create) {
         !g.failed
       )
         play(n.failed);
+      if (!g || g.round !== n.round) {
+        config = false;
+        if (n.round) count = n.values.length / n.names.length;
+      }
+      if (g && g.names.length !== n.names.length) config = false;
       g = n;
       pick = null;
       create = false;
@@ -110,13 +119,28 @@ function enter(r, create) {
 function send(action, a, b) {
   if (ws.readyState === 1)
     ws.send(
-      JSON.stringify({ action, a, b, topic, round: g.round, rev: g.rev }),
+      JSON.stringify({
+        action,
+        a,
+        b,
+        topic,
+        count,
+        players: g.names.length,
+        round: g.round,
+        rev: g.rev,
+      }),
     );
 }
 function draw() {
   let { names, me, round, values, order, open, lock, failed } = g,
     host = !me,
-    end = open.length === 5;
+    total = values.length,
+    players = names.length,
+    end = !!round && open.length === total,
+    owner = (i) => i % players,
+    label = (i) =>
+      total > players ? " " + "ABC"[Math.floor(i / players)] : "",
+    cols = total <= 5 ? total : total === 6 ? 3 : total <= 8 ? 4 : 5;
   main.innerHTML =
     '<div class=line><a style="color:white" href="./">ホーム</a><b>' +
     room +
@@ -125,15 +149,19 @@ function draw() {
     names.map((n, i) => (i === me ? "● " : "") + esc(n)).join(" ・ ") +
     "　" +
     names.length +
-    "/5</p>" +
+    "/5人</p>" +
     (round
       ? "<section><b>ROUND " +
         round +
         "</b><h2>" +
         esc(g.topic) +
         "</h2><small>1 あまり感じない　→　100 とても感じる</small></section>" +
-        "<div class=line>小さい<span>⟶</span>大きい</div><div class=deck>" +
-        Array.from({ length: 5 }, (_, j) => {
+        "<div class=line>小さい<span>⟶</span>大きい</div><div class='deck " +
+        (total > 8 ? "many" : "") +
+        "' style='grid-template-columns:repeat(" +
+        cols +
+        ",minmax(0,1fr))'>" +
+        Array.from({ length: total }, (_, j) => {
           let i = order[j],
             face = open.includes(i);
           return i == null
@@ -141,16 +169,19 @@ function draw() {
             : '<button data-id="' +
                 i +
                 '" style="--c:' +
-                ["#ffd65e", "#75e5cf", "#ff9db2", "#9acaff", "#d5adff"][i] +
+                ["#ffd65e", "#75e5cf", "#ff9db2", "#9acaff", "#d5adff"][
+                  owner(i)
+                ] +
                 '" class="card ' +
                 (face ? "face" : "") +
                 (pick === i ? " pick" : "") +
                 '"><small>' +
-                (face ? "公開" : i === me ? "自分" : "伏せ") +
+                (face ? "公開" : owner(i) === me ? "自分" : "伏せ") +
+                label(i) +
                 "</small>" +
                 (values[i] || "✧") +
                 "<span>" +
-                esc(names[i]) +
+                esc(names[owner(i)]) +
                 "</span></button>";
         }).join("") +
         "</div>" +
@@ -167,37 +198,77 @@ function draw() {
                   : "ホストが公開中") +
               "　" +
               open.length +
-              "/5</p>"
-            : '<p>左右にスワイプ、または移動元と移動先をタップ</p><section>あなたの数字　<b style="font-size:30px">' +
-              values[me] +
-              "</b><br>数字を言わず、声で例えよう" +
-              (order.includes(me)
-                ? ""
-                : "<button id=place>伏せて出す</button>") +
-              "</section><button id=lock " +
-              (order.length < 5 ? "disabled" : "") +
+              "/" +
+              total +
+              "</p>"
+            : "<p>左上から右へ、小さい順に並べよう<br>横スワイプ、または移動元と移動先をタップ</p><small>あなたの手札 · 数字を言わず、声で例えよう</small><div class=hand>" +
+              values
+                .map((n, i) =>
+                  owner(i) !== me
+                    ? ""
+                    : '<button data-place="' +
+                      i +
+                      '" ' +
+                      (order.includes(i) ? "disabled" : "") +
+                      ">" +
+                      esc(names[me]) +
+                      label(i) +
+                      "<strong>" +
+                      n +
+                      "</strong>" +
+                      (order.includes(i) ? "提出済み" : "伏せて出す") +
+                      "</button>",
+                )
+                .join("") +
+              "</div><button id=lock " +
+              (order.length < total ? "disabled" : "") +
               ">この順で決定　" +
               order.length +
-              "/5</button>")
-      : "<h2>みんなを招待しよう</h2>") +
+              "/" +
+              total +
+              "</button>")
+      : "<h2>みんなを招待しよう</h2><p>2〜5人で遊べます。開始後はメンバー固定です。</p>") +
     (!round || end
       ? host
-        ? "<section>お題を選ぶ<select>" +
-          topics
-            .map(
-              (t) =>
-                "<option " +
-                (topic === t ? "selected" : "") +
-                ">" +
-                t +
-                "</option>",
-            )
-            .join("") +
-          '</select><input maxlength=80 placeholder="または自由入力"><button id=deal ' +
-          (names.length < 5 ? "disabled" : "") +
-          ">" +
-          (end ? "次のラウンドへ" : "5人に配る") +
-          "</button></section>"
+        ? !config
+          ? "<button id=setup " +
+            (players < 2 ? "disabled" : "") +
+            ">" +
+            (end
+              ? "次のラウンドを準備"
+              : players < 2
+                ? "あと1人で準備できます"
+                : players + "人で枚数とお題を決める") +
+            "</button>"
+          : "<section>1人あたりの枚数<div class=choice>" +
+            [1, 2, 3]
+              .map(
+                (k) =>
+                  '<button data-count="' +
+                  k +
+                  '" aria-pressed="' +
+                  (count === k) +
+                  '">' +
+                  k +
+                  "枚</button>",
+              )
+              .join("") +
+            "</div>お題を選ぶ<select>" +
+            topics
+              .map(
+                (t) =>
+                  "<option " +
+                  (topic === t ? "selected" : "") +
+                  ">" +
+                  t +
+                  "</option>",
+              )
+              .join("") +
+            '</select><input maxlength=80 placeholder="または自由入力"><button id=deal ' +
+            (names.length < 2 ? "disabled" : "") +
+            ">" +
+            (end ? "次のラウンドへ" : players + "人に配る") +
+            "</button></section>"
         : "ホストが準備中です"
       : "");
   $("#copy").onclick = async (e) => {
@@ -208,7 +279,25 @@ function draw() {
       prompt("招待URL", location.href);
     }
   };
-  for (let action of ["place", "lock", "deal"])
+  if ($("#setup"))
+    $("#setup").onclick = () => {
+      config = true;
+      draw();
+      $("#deal").scrollIntoView({ block: "nearest" });
+    };
+  document.querySelectorAll("[data-count]").forEach(
+    (el) =>
+      (el.onclick = () => {
+        count = +el.dataset.count;
+        document
+          .querySelectorAll("[data-count]")
+          .forEach((b) => b.setAttribute("aria-pressed", String(b === el)));
+      }),
+  );
+  document
+    .querySelectorAll("[data-place]")
+    .forEach((el) => (el.onclick = () => send("place", +el.dataset.place)));
+  for (let action of ["lock", "deal"])
     if ($("#" + action))
       $("#" + action).onclick = () => {
         if (action === "deal")
@@ -216,7 +305,10 @@ function draw() {
         send(action);
       };
   if ($("select")) {
-    $("select").onchange = (e) => (topic = e.target.value);
+    $("select").onchange = (e) => {
+      topic = e.target.value;
+      $("input").value = "";
+    };
     if (!topics.includes(topic)) $("input").value = topic;
     $("input").oninput = (e) => (topic = e.target.value || $("select").value);
   }
@@ -229,9 +321,12 @@ function draw() {
       let b =
         order[
           Math.max(
-            0,
+            Math.floor(j / cols) * cols,
             Math.min(
-              order.length - 1,
+              Math.min(
+                order.length - 1,
+                Math.floor(j / cols) * cols + cols - 1,
+              ),
               j + (Math.round(dx / el.offsetWidth) || Math.sign(dx)),
             ),
           )
