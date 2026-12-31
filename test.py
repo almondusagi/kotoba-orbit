@@ -12,8 +12,9 @@ with sync_playwright() as pw:
    p.add_init_script("window.tones=[];let orig=OscillatorNode.prototype.start;OscillatorNode.prototype.start=function(...args){tones.push(this.frequency.value);return orig.apply(this,args)}")
    p.goto(h.url if i>1 else url)
    p.fill('#nick','そらうみはなゆきほし'.split()[0][2*i:2*i+2])
-   if i==1:p.fill('#code',h.url.split('#')[1])
+   if i==1:p.fill('#code',h.url.split('#')[1][:4])
    p.tap('#join' if i else '#create')
+   if i==1:p.tap('#confirmRoom')
    p.wait_for_selector('#copy')
   names=['そら','うみ','はな','ゆき','ほし']
   names=names[:N]
@@ -22,9 +23,14 @@ with sync_playwright() as pw:
    h.wait_for_function(f'g.names.length==={N}')
    h.tap('#setup')
    h.tap(f'[data-count="{K}"]')
-   assert h.locator('option').count()==50
-   if r==1:h.fill('input','宇宙の休日')
-   else:h.select_option('select',index=1)
+   assert h.evaluate('new Set(topics).size')==250
+   if r==1:
+    h.select_option('#category',index=1)
+    assert h.locator('#topicList option').count()==20
+    h.tap('#random')
+    h.select_option('#category',index=0)
+   if r==1:h.fill('#custom','宇宙の休日')
+   else:h.select_option('#topicList',index=1)
    h.tap('#deal')
    vals=[None]*T
    for i,p in enumerate(pages):
@@ -40,17 +46,33 @@ with sync_playwright() as pw:
     q=b.new_page(has_touch=True)
     q.goto(h.url);q.fill('#nick','途中');q.tap('#join');q.get_by_text('開始済み',exact=False).wait_for(timeout=6000);q.close()
    assert len(set(vals))==T and min(vals)>=1 and max(vals)<=100
-   h.evaluate("send('place',1);send('lock')")
+   h.evaluate("send('place',1,null,{word:'x'});send('lock')")
    h.wait_for_timeout(150)
    assert h.evaluate('g.order')==[]
    for j in range(T):
     p=pages[j%N]
     assert p.is_disabled('#lock')
     p.tap(f'[data-place="{j}"]')
+    clue="海辺のカフェ" if j==0 else "あ"*32 if j==1 else "" if j==2 else "星空"+str(j)
+    p.fill("#word",clue)
+    p.tap("#submitWord")
     p.wait_for_function(f'g.order.length==={j+1}')
+    p.wait_for_selector('dialog',state='hidden')
+    for q in pages:
+     q.wait_for_function(f'g.order.length==={j+1}')
+     assert q.evaluate(f'g.words[{j}]')==clue
+   h.tap('[data-place="0"]')
+   h.fill('#word','<img src=x onerror=alert(1)>')
+   h.tap('#submitWord')
+   for q in pages:
+    q.wait_for_function("g.words[0].startsWith('<img')")
+    assert q.locator('.bubble img').count()==0
+   h.tap('[data-place="0"]');h.fill('#word','木星');h.tap('#submitWord')
+   for q in pages:q.wait_for_function("g.words[0]==='木星'")
    p=pages[-1]
    if r==1:
-    p.screenshot(path=f'../orbit-{N}.png',full_page=True)
+    p.screenshot(path=f'../v3-{N}.png',full_page=True)
+    p.evaluate('scrollTo(0,0)')
     c=p.context.new_cdp_session(p)
     rect=p.locator('.card').first.bounding_box()
     for t,x in [('touchStart',40),('touchMove',40+rect['width']),('touchEnd',0)]:

@@ -2,6 +2,11 @@ const topics =
   "宇宙船に持ち込みたいもの|寝坊の言い訳としての強さ|月に出店したら人気の店|冷蔵庫にいたら驚く生き物|魔法で消したい家事|雨の日の小さな幸せ|朝に聞くと元気になる音|雲に名前をつけるなら強そうな名前|無人島で頼れる道具|秘密基地に欲しい設備|宝箱から出たら嬉しいもの|大人になって良さがわかる味|透明になったらしたいこと|猫が社長なら採用しそうな物|旅先で忘れると困るもの|給食に出たら沸く料理|枕にしたい柔らかさ|雪の日に恋しいもの|未来に残したい遊び|ロボットに任せたい仕事|休日のぜいたく度|深夜に負けそうな誘惑|お化けが怖がりそうな物|走ったら速そうな野菜|海の底にありそうな宝物|夢に出たら嬉しい景色|友達と分けたいおやつ|文化祭で行列ができそうな企画|道で拾ったら戸惑うもの|朝ごはんの主役感|勇者の相棒にしたい動物|夕焼けに似合う飲み物|持ち歩くと二度見される物|海辺で叫びたい言葉|巨大化したら困る日用品|百年後も使っていそうな物|夏の匂いを感じるもの|音だけでわかる料理|お城の門番に向く動物|家に帰った実感が湧く瞬間|砂漠で見つけたいもの|空を飛べたら行きたい場所|星座になったら映える形|一日だけ挑戦したい職業|遠足で人気者になれる持ち物|一瞬で眠れそうな場所|雨の代わりに降ったら嬉しいもの|遊園地で乗る勇気が必要なもの|突然話しかけてきたら怖い家具|小さくしてポケットに入れたいもの".split(
     "|",
   );
+categories["定番"] = topics.slice();
+topics.push(...Object.values(categories).slice(0, -1).flat());
+let category = "すべて",
+  custom = "";
+const pool = () => (category === "すべて" ? topics : categories[category]);
 const $ = (q) => document.querySelector(q),
   main = $("main"),
   esc = (x) => x.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
@@ -14,7 +19,7 @@ let count = 1,
   room,
   pick,
   down,
-  topic = topics[Math.floor(Math.random() * 50)];
+  topic = topics[Math.floor(Math.random() * topics.length)];
 function unlock() {
   try {
     ac ??= new AudioContext();
@@ -48,82 +53,344 @@ function play(bad) {
     o.stop(t + 0.45);
   });
 }
-code.value = location.hash.slice(1);
-create.onclick = () =>
-  enter(
-    crypto.randomUUID().replaceAll("-", "").slice(0, 10).toUpperCase(),
-    true,
-  );
-join.onclick = () => enter(code.value.trim().toUpperCase(), false);
-function enter(r, create) {
-  if (!/^[A-F0-9]{10}$/.test(r))
-    return (statusText.textContent = "コードを確認してください");
-  let key = localStorage["orbit-" + r] || crypto.randomUUID(),
-    name = $("#nick")?.value.trim();
-  if (!name && !localStorage["orbit-" + r])
-    return (statusText.textContent = "名前を入力してください");
-  room = r;
-  function connect() {
-    let w = new WebSocket(location.origin.replace("http", "ws") + "/room/" + r);
-    ws?.close();
-    ws = w;
-    statusText.textContent = "接続中…";
-    w.onopen = () =>
-      w.send(
-        JSON.stringify({ action: "enter", version: 2, key, name, create }),
-      );
-    w.onclose = (e) => {
-      if (ws !== w) return;
-      if (e.code === 4000) {
-        statusText.textContent = e.reason;
-        if (g) main.innerHTML = '<a style="color:white" href="./">ホームへ</a>';
-        return;
-      }
-      statusText.textContent = "再接続中…";
-      setTimeout(() => {
-        if (w === ws) connect();
-      }, 1800);
-    };
-    w.onmessage = (e) => {
-      if (ws !== w) return;
-      let n = JSON.parse(e.data);
-      if (
-        g &&
-        g.round === n.round &&
-        g.open.length < n.open.length &&
-        !g.failed
-      )
-        play(n.failed);
-      if (!g || g.round !== n.round) {
-        config = false;
-        if (n.round) count = n.values.length / n.names.length;
-      }
-      if (g && g.names.length !== n.names.length) config = false;
-      g = n;
-      pick = null;
-      create = false;
-      localStorage["orbit-" + r] = key;
-      history.replaceState(null, "", "#" + r);
-      statusText.textContent = "";
-      draw();
-    };
+const lastKey = "orbit.last",
+  msg = (t) => (statusText.textContent = t);
+const valid = (r) => /^([0-9]{4}|[A-F0-9]{10})$/.test(r);
+const slot = (r) => "orbit.v3." + r;
+function read(k) {
+  try {
+    return JSON.parse(localStorage.getItem(k));
+  } catch {
+    return null;
   }
-  connect();
-  window.onpageshow = (e) => {
-    if (e.persisted) connect();
+}
+function save(k, v) {
+  try {
+    localStorage.setItem(k, JSON.stringify(v));
+    return true;
+  } catch {
+    return false;
+  }
+}
+const invited = location.hash.slice(1).split("."),
+  last = read(lastKey);
+let session,
+  ready = false,
+  timer,
+  watch,
+  beat,
+  attempt = 0,
+  collisions = 0,
+  stopped = false;
+const buttonHome = '<a style="color:white" href="./?home">ホームへ</a>';
+function stop(reason) {
+  stopped = true;
+  ready = false;
+  clearTimeout(timer);
+  clearTimeout(watch);
+  clearInterval(beat);
+  if (ws) ws.close();
+  if (editor.open) editor.close();
+  msg(reason);
+  main.inert = false;
+  main.innerHTML =
+    buttonHome + '<button onclick="location.reload()">再読み込み</button>';
+}
+function newCode() {
+  let n;
+  do {
+    n = crypto.getRandomValues(new Uint16Array(1))[0];
+  } while (n >= 60000);
+  return String(n % 10000).padStart(4, "0");
+}
+function start(r, create = false, sid = "", resume = false) {
+  if (!valid(r)) return msg("4桁のルームコードを確認してください");
+  let cached = read(slot(r));
+  if (cached?.expires <= Date.now() && !resume && !sid) cached = null;
+  let legacy;
+  try {
+    if (r.length === 10) legacy = localStorage["orbit-" + r];
+  } catch {}
+  let known = !create && ((cached && (!sid || sid === cached.sid)) || legacy);
+  if (resume && !known)
+    return msg("復帰情報がありません。参加したブラウザで開いてください");
+  let name = $("#nick").value.trim();
+  if (!known && !name) return msg("名前を入力してください");
+  room = r;
+  session = {
+    create,
+    name,
+    key: known ? cached?.key || legacy : crypto.randomUUID(),
+    sid: known ? cached?.sid || sid : sid,
+    resume: !!known,
   };
-  document.onvisibilitychange = () => {
-    if (!document.hidden && g) connect();
+  stopped = false;
+  connect();
+}
+function timeout(w) {
+  clearTimeout(watch);
+  watch = setTimeout(() => {
+    if (w === ws && !document.hidden && !stopped) {
+      w.close();
+      retry();
+    }
+  }, 16000);
+}
+function retry() {
+  if (stopped) return;
+  clearInterval(beat);
+  clearTimeout(watch);
+  clearTimeout(timer);
+  ws = null;
+  ready = false;
+  main.inert = true;
+  msg("再接続中… 操作は復帰後にお願いします");
+  timer = setTimeout(
+    connect,
+    Math.min(12000, 600 * 2 ** Math.min(5, attempt++)),
+  );
+}
+function connect() {
+  if (!session || stopped) return;
+  clearTimeout(timer);
+  clearInterval(beat);
+  clearTimeout(watch);
+  ws?.close();
+  ready = false;
+  main.inert = true;
+  msg(g ? "再接続中…" : "接続中…");
+  const w = (ws = new WebSocket(
+    location.origin.replace("http", "ws") + "/room/" + room,
+  ));
+  timeout(w);
+  const identify = () =>
+    w.send(JSON.stringify({ action: "enter", version: 3, ...session }));
+  w.onopen = () => {
+    if (w !== ws) return;
+    if (
+      !session.create &&
+      !session.confirmed &&
+      (!session.sid || session.probing) &&
+      !session.resume &&
+      room.length === 4
+    )
+      w.send('{"action":"probe"}');
+    else identify();
+  };
+  w.onclose = (e) => {
+    if (w !== ws || stopped) return;
+    if (e.code === 4001 && session.create) {
+      if (++collisions >= 24)
+        return stop("部屋が混み合っています。少し待ってください");
+      room = newCode();
+      connect();
+      return;
+    }
+    if (e.code === 4000 || e.code === 4002) {
+      if (
+        e.code === 4000 &&
+        session.resume &&
+        read(lastKey)?.sid === session.sid &&
+        !e.reason.includes("読み込み")
+      ) {
+        save(lastKey, null);
+        if (read(slot(room))?.sid === session.sid) save(slot(room), null);
+      }
+      return stop(e.reason);
+    }
+    retry();
+  };
+  w.onmessage = (e) => {
+    if (w !== ws || stopped) return;
+    clearTimeout(watch);
+    let n = JSON.parse(e.data);
+    if (n.probe) {
+      session.probing = true;
+      session.sid = n.probe;
+      msg("ホストの画面と合言葉が同じか確認してください");
+      main.inert = false;
+      main.innerHTML =
+        "<h2>ルーム " +
+        room +
+        "</h2><section>合言葉　<b id=badge></b><button id=confirmRoom>一致したので参加</button></section>" +
+        buttonHome;
+      $("#badge").textContent = n.probe.slice(0, 4).toUpperCase();
+      $("#confirmRoom").onclick = () => {
+        session.confirmed = true;
+        main.inert = true;
+        timeout(w);
+        identify();
+      };
+      return;
+    }
+    if (n.pong) return;
+    if (n.warning) {
+      pending = null;
+      if (editor.open) $("#wordStatus").textContent = n.warning;
+      else msg(n.warning);
+      return;
+    }
+    if (!ready) {
+      ready = true;
+      main.inert = false;
+      attempt = 0;
+      session = {
+        key: session.key,
+        sid: n.sid,
+        resume: true,
+        expires: n.expires,
+      };
+      const saved =
+        save(slot(room), session) && save(lastKey, { room, sid: n.sid });
+      history.replaceState(null, "", "./#" + room + "." + n.sid);
+      msg(saved ? "" : "保存できません。この画面を閉じると復帰できません");
+      beat = setInterval(() => {
+        if (!document.hidden && w.readyState === 1) {
+          w.send('{"action":"ping"}');
+          timeout(w);
+        }
+      }, 30000);
+    } else if (
+      g &&
+      g.round === n.round &&
+      g.open.length < n.open.length &&
+      !g.failed
+    )
+      play(n.failed);
+    if (!g || g.round !== n.round) {
+      config = false;
+      if (n.round) count = n.values.length / n.names.length;
+    }
+    if (g && g.names.length !== n.names.length && config) {
+      config = false;
+      msg("参加人数が変わりました。メンバーを確認してください");
+    }
+    if (editor.open && (n.lock || n.round !== g?.round)) {
+      editor.close();
+      msg("順番が確定したため編集を終了しました");
+    }
+    if (
+      editor.open &&
+      editing != null &&
+      pending !== null &&
+      n.order.includes(editing) &&
+      n.words[editing] === pending
+    ) {
+      save(draftKey(), null);
+      editor.close();
+    }
+    const unchanged = g && g.rev === n.rev;
+    g = n;
+    if (
+      !unchanged &&
+      n.round &&
+      n.open.length &&
+      n.open.length === n.values.length
+    ) {
+      custom = "";
+      if (!pool().includes(topic)) topic = pool()[0];
+    }
+    if (!unchanged) {
+      pick = null;
+      draw();
+    }
   };
 }
-function send(action, a, b) {
+window.addEventListener("online", () => {
+  if (session) connect();
+});
+window.addEventListener("offline", () => {
+  if (session && !stopped) {
+    ws?.close();
+    retry();
+  }
+});
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted && session?.resume) connect();
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && session?.resume) connect();
+});
+create.onclick = () => start(newCode(), true);
+code.value = valid(invited[0]) ? invited[0] : "";
+if (code.value.length === 10) code.maxLength = 10;
+join.onclick = () => {
+  const r = code.value.trim().toUpperCase();
+  start(r, false, r === invited[0] ? invited[1] || "" : "");
+};
+function boot() {
+  if (last && valid(last.room) && read(slot(last.room))?.sid === last.sid) {
+    const b = $("#resume");
+    b.hidden = false;
+    b.textContent = "続きから · " + last.room;
+    b.onclick = () => start(last.room, false, last.sid, true);
+    if (!location.hash && !location.search) {
+      b.click();
+      return;
+    }
+  }
+  if (location.hash && valid(invited[0])) {
+    let hasLegacy = false;
+    try {
+      hasLegacy =
+        invited[0].length === 10 && !!localStorage["orbit-" + invited[0]];
+    } catch {}
+    let saved = read(slot(invited[0]));
+    if ((saved && saved.sid === invited[1]) || hasLegacy)
+      start(invited[0], false, invited[1], true);
+  }
+}
+let editing = null,
+  pending = null,
+  previous = "";
+const draftKey = () => ["draft", g.sid, g.round, g.me, editing].join(".");
+function editWord(i) {
+  editing = i;
+  pending = null;
+  previous = g.words[i] || "";
+  $("#caption").textContent = "自分のカード " + g.values[i];
+  word.value = read(draftKey()) ?? previous;
+  word.oncompositionstart = () => ($("#submitWord").disabled = true);
+  word.oncompositionend = () => ($("#submitWord").disabled = false);
+  $("#submitWord").disabled = false;
+  $("#submitWord").textContent = g.order.includes(i)
+    ? "吹き出しを更新"
+    : "伏せて出す";
+  editor.showModal();
+  word.focus();
+}
+word.oninput = () => {
+  pending = null;
+  save(draftKey(), word.value);
+};
+$("#cancelWord").onclick = () => editor.close();
+$("#submitWord").onclick = () => {
+  if (!ready) {
+    $("#wordStatus").textContent = "再接続後にもう一度押してください";
+    return;
+  }
+  pending = word.value.trim();
+  send(g.order.includes(editing) ? "edit" : "place", editing, undefined, {
+    word: pending,
+    previous,
+  });
+};
+editor.onclose = () => {
+  editing = null;
+  pending = null;
+  $("#wordStatus").textContent = "";
+};
+function send(action, a, b, extra = {}) {
+  if (!ready || ws?.readyState !== 1)
+    return msg("再接続後にもう一度操作してください");
   if (ws.readyState === 1)
     ws.send(
       JSON.stringify({
+        ...extra,
         action,
         a,
         b,
-        topic,
+        topic: action === "deal" ? topic : undefined,
         count,
         players: g.names.length,
         round: g.round,
@@ -142,14 +409,28 @@ function draw() {
       total > players ? " " + "ABC"[Math.floor(i / players)] : "",
     cols = total <= 5 ? total : total === 6 ? 3 : total <= 8 ? 4 : 5;
   main.innerHTML =
-    '<div class=line><a style="color:white" href="./">ホーム</a><b>' +
+    '<div class=line><a style="color:white" href="./?home">ホーム</a><b>' +
     room +
     "</b><button id=copy>招待URL</button></div>" +
-    "<p>" +
-    names.map((n, i) => (i === me ? "● " : "") + esc(n)).join(" ・ ") +
+    "<p>合言葉 " +
+    g.sid.slice(0, 4).toUpperCase() +
+    "　·　" +
+    names
+      .map((n, i) => (i === 0 ? "♛ " : "") + (i === me ? "● " : "") + esc(n))
+      .join(" ・ ") +
     "　" +
     names.length +
     "/5人</p>" +
+    (!round && g.expires
+      ? "<small>終了予定 " +
+        new Date(g.expires).toLocaleString("ja-JP", {
+          month: "numeric",
+          day: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        }) +
+        " · 復帰は同じブラウザから</small>"
+      : "") +
     (round
       ? "<section><b>ROUND " +
         round +
@@ -182,6 +463,9 @@ function draw() {
                 (values[i] || "✧") +
                 "<span>" +
                 esc(names[owner(i)]) +
+                "</span>" +
+                '<span class="bubble">' +
+                esc(g.words[i] || "…") +
                 "</span></button>";
         }).join("") +
         "</div>" +
@@ -201,7 +485,7 @@ function draw() {
               "/" +
               total +
               "</p>"
-            : "<p>左上から右へ、小さい順に並べよう<br>横スワイプ、または移動元と移動先をタップ</p><small>あなたの手札 · 数字を言わず、声で例えよう</small><div class=hand>" +
+            : "<p>左上から右へ、小さい順に並べよう<br>横スワイプ、または移動元と移動先をタップ</p><small>あなたの手札 · 数字を言わず、カードを押して例えよう</small><div class=hand>" +
               values
                 .map((n, i) =>
                   owner(i) !== me
@@ -209,14 +493,14 @@ function draw() {
                     : '<button data-place="' +
                       i +
                       '" ' +
-                      (order.includes(i) ? "disabled" : "") +
+                      (order.includes(i) ? "class=posted" : "") +
                       ">" +
                       esc(names[me]) +
                       label(i) +
                       "<strong>" +
                       n +
                       "</strong>" +
-                      (order.includes(i) ? "提出済み" : "伏せて出す") +
+                      (order.includes(i) ? "編集" : "ワード入力") +
                       "</button>",
                 )
                 .join("") +
@@ -253,8 +537,19 @@ function draw() {
                   "枚</button>",
               )
               .join("") +
-            "</div>お題を選ぶ<select>" +
-            topics
+            "</div>お題を選ぶ<select aria-label=カテゴリ id=category>" +
+            ["すべて", ...Object.keys(categories)]
+              .map(
+                (c) =>
+                  "<option " +
+                  (category === c ? "selected" : "") +
+                  ">" +
+                  c +
+                  "</option>",
+              )
+              .join("") +
+            "</select><button id=random>✦ この中からランダム</button><select id=topicList aria-label=お題>" +
+            pool()
               .map(
                 (t) =>
                   "<option " +
@@ -264,7 +559,7 @@ function draw() {
                   "</option>",
               )
               .join("") +
-            '</select><input maxlength=80 placeholder="または自由入力"><button id=deal ' +
+            '</select><input id=custom maxlength=80 placeholder="または自由入力"><button id=deal ' +
             (names.length < 2 ? "disabled" : "") +
             ">" +
             (end ? "次のラウンドへ" : players + "人に配る") +
@@ -281,6 +576,7 @@ function draw() {
   };
   if ($("#setup"))
     $("#setup").onclick = () => {
+      msg("");
       config = true;
       draw();
       $("#deal").scrollIntoView({ block: "nearest" });
@@ -296,21 +592,35 @@ function draw() {
   );
   document
     .querySelectorAll("[data-place]")
-    .forEach((el) => (el.onclick = () => send("place", +el.dataset.place)));
+    .forEach((el) => (el.onclick = () => editWord(+el.dataset.place)));
   for (let action of ["lock", "deal"])
     if ($("#" + action))
       $("#" + action).onclick = () => {
-        if (action === "deal")
-          topic = $("input").value.trim() || $("select").value;
+        if (action === "deal") {
+          topic = $("#custom").value.trim() || $("#topicList").value;
+        }
         send(action);
       };
-  if ($("select")) {
-    $("select").onchange = (e) => {
-      topic = e.target.value;
-      $("input").value = "";
+  if ($("#category")) {
+    const list = $("#topicList"),
+      field = $("#custom");
+    field.value = custom;
+    $("#category").onchange = (e) => {
+      category = e.target.value;
+      topic = pool()[0];
+      custom = "";
+      draw();
     };
-    if (!topics.includes(topic)) $("input").value = topic;
-    $("input").oninput = (e) => (topic = e.target.value || $("select").value);
+    $("#random").onclick = () => {
+      const choices = pool().filter((t) => t !== topic);
+      list.value = topic = choices[Math.floor(Math.random() * choices.length)];
+      field.value = custom = "";
+    };
+    list.onchange = () => {
+      topic = list.value;
+      field.value = custom = "";
+    };
+    field.oninput = () => (custom = field.value);
   }
   document.querySelectorAll(".card").forEach((el, j) => {
     let i = order[j];
@@ -348,5 +658,8 @@ function draw() {
     };
   });
 }
-if (/^[A-F0-9]{10}$/.test(code.value) && localStorage["orbit-" + code.value])
-  enter(code.value, false);
+if ("serviceWorker" in navigator)
+  navigator.serviceWorker
+    .register("/sw.js", { updateViaCache: "none" })
+    .catch(() => {});
+boot();

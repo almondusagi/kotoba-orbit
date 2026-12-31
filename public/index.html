@@ -3,6 +3,15 @@
   <meta charset="utf-8" /><meta
     name="viewport"
     content="width=device-width,initial-scale=1,viewport-fit=cover"
+  /><meta name="theme-color" content="#11132e" /><meta
+    name="apple-mobile-web-app-capable"
+    content="yes"
+  /><meta name="apple-mobile-web-app-title" content="ことば軌道" /><link
+    rel="manifest"
+    href="/manifest.webmanifest"
+  /><link rel="apple-touch-icon" href="/orbit180.png" /><link
+    rel="icon"
+    href="/icon.svg"
   /><title>ことば軌道</title>
   <style>
     * {
@@ -228,6 +237,120 @@
     main:has(.deck) h2 {
       margin: 2px;
     }
+    dialog {
+      border: 1px solid #7774af;
+      border-radius: 24px;
+      background: #222348;
+      width: min(92vw, 400px);
+      color: white;
+      max-height: 90dvh;
+      overflow: auto;
+    }
+    dialog::backdrop {
+      background: #08071bbf;
+    }
+    textarea {
+      font: 16px system-ui;
+      width: 100%;
+      border-radius: 12px;
+      padding: 12px;
+      resize: vertical;
+    }
+    #cancelWord,
+    #random,
+    #resume {
+      background: #40357a;
+      color: white;
+    }
+    #statusText:not(:empty) {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      background: #ffda71;
+      color: #141331;
+      padding: 8px;
+      border-radius: 14px;
+    }
+    .hand button.posted {
+      background: #373860;
+      color: white;
+    }
+    .deck .card,
+    .deck.many .card {
+      height: auto;
+      min-height: 116px;
+      grid-template-rows: auto auto auto 1fr;
+      align-content: start;
+      gap: 3px;
+      padding: 4px 1px;
+      line-height: 1.2;
+    }
+    .deck .card span.bubble {
+      position: relative;
+      align-self: start;
+      display: block;
+      width: 100%;
+      margin-top: 6px;
+      background: #fff9ee;
+      color: #26203f;
+      border-radius: 9px;
+      font-size: 13px;
+      line-height: 1.38;
+      padding: 5px 2px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .bubble:before {
+      content: "";
+      position: absolute;
+      left: calc(50% - 5px);
+      top: -5px;
+      border: 5px solid transparent;
+      border-top: 0;
+      border-bottom-color: #fff9ee;
+    }
+    .card.face .bubble {
+      background: #dbd4ff !important;
+    }
+    .card.face .bubble:before {
+      border-bottom-color: #dbd4ff;
+    }
+    .deck {
+      row-gap: 12px;
+    }
+    .card.pick {
+      transform: translateY(-5px);
+    }
+    body,
+    body:has(.deck) {
+      padding-top: max(10px, env(safe-area-inset-top));
+      padding-bottom: max(24px, env(safe-area-inset-bottom));
+    }
+    #category,
+    #topicList {
+      white-space: normal;
+      line-height: 1.45;
+    }
+    #topicList {
+      color: #252043;
+      background: #c3f6ee;
+    }
+    select {
+      appearance: auto;
+      cursor: pointer;
+    }
+    #topicList {
+      min-height: 52px;
+    }
+    #code {
+      font-variant-numeric: tabular-nums;
+    }
+    #wordStatus {
+      color: #ffda71;
+    }
+    main .line a {
+      padding: 11px 0;
+    }
   </style>
   <header>
     <span>◌ ✦ ことば軌道</span><button id="sound">♪ 音をオン</button>
@@ -238,19 +361,39 @@
     <h1>ことば軌道</h1>
     <b>2〜5人で遊ぶ協力ゲーム</b>
     <p>
-      数字はひみつ。声で例えて、相談しよう。<br />小さい順に並べられたら全員の勝ち！
+      数字はひみつ。言葉で例えて、相談しよう。<br />小さい順に並べられたら全員の勝ち！
     </p>
     <section>
-      <input id="nick" placeholder="あなたの名前（8文字まで）" maxlength="8" />
+      <button hidden id="resume">続きから</button
+      ><input id="nick" placeholder="あなたの名前（8文字まで）" maxlength="8" />
       <button id="create">ルームをつくる</button>
       <p>または</p>
-      <input id="code" placeholder="ルームコード" maxlength="10" /><button
-        id="join"
-        style="background: #78ead6"
-      >
-        参加する →
-      </button>
+      <input
+        id="code"
+        placeholder="4桁のルームコード"
+        inputmode="numeric"
+        maxlength="4"
+      /><button id="join" style="background: #78ead6">参加する →</button>
     </section>
+    <p>
+      部屋は作成から24時間有効です。<br />復帰は参加したブラウザ・ホーム画面アプリから。<br />Safariの共有
+      → ホーム画面に追加でアプリとして起動
+    </p>
   </main>
-  <script src="game.js?v=2"></script>
+  <dialog id="editor">
+    <h2 id="caption"></h2>
+    <p>空欄なら声だけで。提出後も決定までは編集できます。</p>
+    <textarea
+      id="word"
+      rows="3"
+      maxlength="32"
+      placeholder="例えをひとこと（32文字まで）"
+      aria-label="ワード"
+    ></textarea>
+    <div id="wordStatus" role="status"></div>
+    <button id="submitWord">伏せて出す</button
+    ><button id="cancelWord">下書きを残して戻る</button>
+  </dialog>
+  <script src="/topics.js?v=3"></script>
+  <script src="game.js?v=3"></script>
 </html>

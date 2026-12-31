@@ -4,7 +4,7 @@ export default {
     if (
       r.headers.get("Origin") !== u.origin ||
       r.headers.get("Upgrade") !== "websocket" ||
-      !/^\/room\/[A-F0-9]{10}$/.test(u.pathname)
+      !/^\/room\/(?:[A-F0-9]{10}|\d{4})$/.test(u.pathname)
     )
       return new Response(null, { status: 403 });
     return e.ROOM.get(e.ROOM.idFromName(u.pathname)).fetch(r);
@@ -15,29 +15,57 @@ export class Room {
     this.ctx = ctx;
     this.db = ctx.storage.kv;
   }
-  fetch() {
+  fetch(r) {
     let [client, s] = Object.values(new WebSocketPair());
-    this.ctx.acceptWebSocket(s);
+    this.ctx.acceptWebSocket(s, [new URL(r.url).pathname.slice(6)]);
     return new Response(null, { status: 101, webSocket: client });
   }
   async alarm() {
-    for (let s of this.ctx.getWebSockets()) s.close(1000);
+    for (let s of this.ctx.getWebSockets())
+      s.close(4000, "ルームの24時間の期限が切れました");
     await this.ctx.storage.deleteAll();
   }
   webSocketMessage(s, data) {
     if (typeof data !== "string" || data.length > 1024) return s.close(1008);
-    let m = JSON.parse(data),
-      g = this.db.get("state"),
+    let m;
+    try {
+      m = JSON.parse(data);
+    } catch {
+      return s.close(1008);
+    }
+    if (!m || typeof m !== "object") return s.close(1008);
+    let g = this.db.get("state"),
       id = s.deserializeAttachment()?.id;
+    const code = this.ctx.getTags(s)[0];
+    if (g) {
+      g.sid ??= crypto.randomUUID();
+      g.words ??= {};
+      if (g.expires && Date.now() >= g.expires)
+        return s.close(4000, "ルームの期限が切れました");
+    }
+    if (m.action === "probe" && id == null) {
+      if (!g) return s.close(4000, "部屋がないか、期限が切れています");
+      this.db.put("state", g);
+      return s.send(JSON.stringify({ probe: g.sid }));
+    }
     if (m.action === "enter" && id == null) {
-      if (m.version !== 2)
+      if (m.version !== 3)
         return s.close(4000, "更新があります。ページを再読み込みしてください");
       let { key, name, create } = m;
       if (typeof key !== "string" || !/^[a-f0-9-]{36}$/.test(key))
         return s.close(1008);
+      if (create && code.length !== 4)
+        return s.close(4000, "4桁の部屋を作ってください");
+      if (create && g && g.keys[0] !== key) return s.close(4001, "使用中");
+      if (!create && g && m.sid !== g.sid && !(code.length === 10 && !m.sid))
+        return s.close(4000, "古い招待です。最新のリンクを受け取ってください");
       if (!g) {
-        if (!create) return s.close(4000, "ルームが見つかりません");
+        if (!create || m.resume)
+          return s.close(4000, "部屋がないか、期限が切れています");
         g = {
+          sid: crypto.randomUUID(),
+          expires: Date.now() + 86400000,
+          words: {},
           names: [],
           keys: [],
           round: 0,
@@ -46,10 +74,14 @@ export class Room {
           numbers: [],
           rev: 0,
         };
-        this.ctx.storage.setAlarm(Date.now() + 86400000);
       }
       id = g.keys.indexOf(key);
       if (id < 0) {
+        if (m.resume)
+          return s.close(
+            4000,
+            "復帰情報が無効です。元のブラウザで開いてください",
+          );
         if (create && g.names.length)
           return s.close(4000, "コードが使用中です");
         if (g.round)
@@ -65,11 +97,24 @@ export class Room {
         id = g.names.push(name.trim()) - 1;
         g.keys.push(key);
       }
-      s.serializeAttachment({ id, version: 2 });
+      if (!g.rev) this.ctx.storage.setAlarm(g.expires);
+      for (const old of this.ctx.getWebSockets()) {
+        if (old !== s && old.deserializeAttachment()?.id === id) {
+          old.serializeAttachment({ retired: true });
+          try {
+            old.close(4002, "別の画面で復帰しました");
+          } catch {}
+        }
+      }
+      s.serializeAttachment({ id, version: 3, sid: g.sid });
     } else {
       if (!g || id == null) return;
-      if (s.deserializeAttachment().version !== 2)
+      if (
+        s.deserializeAttachment().version !== 3 ||
+        s.deserializeAttachment().sid !== g.sid
+      )
         return s.close(4000, "ページを再読み込みしてください");
+      if (m.action === "ping") return s.send('{"pong":true}');
       let { order, open, numbers } = g,
         { action, a, b } = m;
       if (m.round !== g.round) return;
@@ -96,6 +141,7 @@ export class Room {
               1,
             )[0],
         );
+        g.words = {};
         g.round++;
         g.order = [];
         g.open = [];
@@ -104,15 +150,19 @@ export class Room {
       } else if (!g.round) return;
       else if (
         !g.lock &&
-        action === "place" &&
+        (action === "place" || action === "edit") &&
+        typeof m.word === "string" &&
+        m.word.length <= 32 &&
         Number.isInteger(a) &&
         a >= 0 &&
         a < numbers.length &&
         a % g.names.length === id &&
-        !order.includes(a)
-      )
-        order.push(a);
-      else if (
+        order.includes(a) === (action === "edit") &&
+        (m.previous ?? "") === (g.words[a] ?? "")
+      ) {
+        if (action === "place") order.push(a);
+        g.words[a] = m.word.trim();
+      } else if (
         !g.lock &&
         action === "move" &&
         order.includes(a) &&
@@ -141,14 +191,22 @@ export class Room {
         g.failed = shown.some(
           (v, i) => i > 0 && numbers[shown[i - 1]] > numbers[v],
         );
-      } else return;
+      } else
+        return s.send(
+          JSON.stringify({
+            warning: "盤面が更新されました。最新の状態でやり直してください",
+          }),
+        );
     }
-    g.rev++;
+    if (m.action !== "enter" || !g.rev || g.names.length !== g.memberCount)
+      g.rev++;
+    g.memberCount = g.names.length;
     this.db.put("state", g);
     let { keys, numbers, ...view } = g;
     for (let socket of this.ctx.getWebSockets()) {
       let peer = socket.deserializeAttachment();
-      if (peer && peer.version !== 2) {
+      if (peer?.retired) continue;
+      if (peer && (peer.version !== 3 || peer.sid !== g.sid)) {
         try {
           socket.close(4000, "ページを再読み込みしてください");
         } catch {}
