@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="ja">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,viewport-fit=cover"
+  /><title>ことば軌道</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: auto;
+      max-width: 510px;
+      padding: 18px 14px 40px;
+      min-height: 100svh;
+      background:
+        radial-gradient(ellipse at 80% 0, #403076, transparent 52%), #11132e;
+      color: #fff;
+      font: bold 15px/1.55 system-ui;
+      text-align: center;
+      overflow-wrap: anywhere;
+    }
+    header,
+    .line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    header {
+      margin-bottom: 22px;
+      font-size: 19px;
+    }
+    small,
+    .line,
+    p {
+      font-size: 13px;
+      color: #c8c7eb;
+    }
+    button,
+    input,
+    select {
+      appearance: none;
+      border: 0;
+      font: bold 16px system-ui;
+      border-radius: 16px;
+      width: 100%;
+      padding: 14px;
+      color: #171736;
+      background: #ffda71;
+      margin: 6px 0;
+      cursor: pointer;
+      transition: 0.18s;
+    }
+    button:active {
+      transform: scale(0.95);
+    }
+    button:disabled {
+      opacity: 0.45;
+    }
+    header button,
+    .line button {
+      width: auto;
+      font-size: 13px;
+      padding: 12px;
+      background: #36385e;
+      color: white;
+    }
+    input,
+    select {
+      background: #f5f2ff;
+    }
+    section {
+      background: #ffffff0d;
+      border: 1px solid #ffffff21;
+      padding: 16px;
+      border-radius: 24px;
+      margin: 16px 0;
+    }
+    h1 {
+      font-size: 36px;
+      margin: 8px;
+    }
+    h2 {
+      font-size: 21px;
+      margin: 6px;
+    }
+    b {
+      color: #79efd9;
+      letter-spacing: 2px;
+    }
+    .deck {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 5px;
+      margin: 10px 0 18px;
+    }
+    .card,
+    .slot,
+    i {
+      display: grid;
+      place-items: center;
+      height: 122px;
+      border-radius: 12px;
+      background: linear-gradient(155deg, #6254ac, #352e73);
+      border: 2px solid var(--c, #afa3ff);
+      padding: 2px;
+      margin: 0;
+      color: white;
+      font-size: clamp(20px, 6vw, 30px);
+      touch-action: pan-y;
+      user-select: none;
+      box-shadow: 0 5px #090b22;
+    }
+    .card span {
+      font-size: 12px;
+      line-height: 1.15;
+      word-break: break-all;
+    }
+    .card small {
+      font-size: 10px;
+    }
+    .slot {
+      background: none;
+      border: 1px dashed #57577a;
+      color: #696993;
+    }
+    .face {
+      background: #fff6dd;
+      color: #232441;
+      animation: flip 0.38s;
+    }
+    .face small {
+      color: #514777;
+    }
+    .pick {
+      transform: translateY(-10px);
+      box-shadow: 0 0 16px gold;
+    }
+    i {
+      width: 72px;
+      height: 100px;
+      display: inline-grid;
+      transform: rotate(-16deg);
+      margin: 32px -5px 14px;
+    }
+    i + i {
+      background: #78ead6;
+      color: #161638;
+      transform: translateY(-15px);
+      position: relative;
+      z-index: 2;
+    }
+    i + i + i {
+      background: #ff987b;
+      transform: rotate(16deg);
+      z-index: 1;
+    }
+    @keyframes flip {
+      from {
+        transform: rotateY(90deg);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
+  </style>
+  <header>
+    <span>◌ ✦ ことば軌道</span><button id="sound">♪ 音をオン</button>
+  </header>
+  <div id="statusText" role="status"></div>
+  <main>
+    <i>✧</i><i>?</i><i>✦</i>
+    <h1>ことば軌道</h1>
+    <b>5人で遊ぶ協力ゲーム</b>
+    <p>
+      数字はひみつ。声で例えて、相談しよう。<br />小さい順に並べられたら全員の勝ち！
+    </p>
+    <section>
+      <input id="nick" placeholder="あなたの名前（8文字まで）" maxlength="8" />
+      <button id="create">ルームをつくる</button>
+      <p>または</p>
+      <input id="code" placeholder="ルームコード" maxlength="10" /><button
+        id="join"
+        style="background: #78ead6"
+      >
+        参加する →
+      </button>
+    </section>
+  </main>
+  <script src="game.js"></script>
+</html>
