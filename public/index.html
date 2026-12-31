@@ -17,6 +17,14 @@
     * {
       box-sizing: border-box;
     }
+    html,body { overscroll-behavior-y: none; }
+    main > :last-child { margin-bottom:0 }
+    #sound { margin-left:auto }
+    #refresh { color:#79efd9;min-width:68px;min-height:44px }
+    @media(max-width:360px){
+      header:has(#refresh:not([hidden])) span{font-size:15px}
+      header button:is(#sound,#refresh){padding-inline:7px}
+    }
     body {
       margin: auto;
       max-width: 510px;
@@ -324,7 +332,7 @@
     body,
     body:has(.deck) {
       padding-top: max(10px, env(safe-area-inset-top));
-      padding-bottom: max(24px, env(safe-area-inset-bottom));
+      padding-bottom: max(6px, env(safe-area-inset-bottom));
     }
     #category,
     #topicList {
@@ -354,6 +362,7 @@
   </style>
   <header>
     <span>◌ ✦ ことば軌道</span><button id="sound">♪ 音をオン</button>
+    <button id="refresh" hidden aria-live="polite">↻ 更新</button>
   </header>
   <div id="statusText" role="status"></div>
   <main>
@@ -395,5 +404,5 @@
     ><button id="cancelWord">下書きを残して戻る</button>
   </dialog>
   <script src="/topics.js?v=3"></script>
-  <script src="game.js?v=3"></script>
+  <script src="game.js?v=4"></script>
 </html>

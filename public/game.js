@@ -83,7 +83,18 @@ let session,
   collisions = 0,
   stopped = false;
 const buttonHome = '<a style="color:white" href="./?home">ホームへ</a>';
+const refreshButton = $("#refresh");
+let manualRefresh = false, feedbackTimer;
+refreshButton.onclick = () => {
+  if (!g || stopped) return;
+  clearTimeout(feedbackTimer);
+  manualRefresh = true;
+  refreshButton.disabled = true;
+  refreshButton.textContent = "更新中";
+  connect();
+};
 function stop(reason) {
+  refreshButton.hidden = true;
   stopped = true;
   ready = false;
   clearTimeout(timer);
@@ -230,7 +241,15 @@ function connect() {
       else msg(n.warning);
       return;
     }
+    const refreshed = manualRefresh;
     if (!ready) {
+      refreshButton.hidden = false;
+      if (refreshed) {
+        manualRefresh = false;
+        refreshButton.disabled = false;
+        refreshButton.textContent = "✓ 最新";
+        feedbackTimer = setTimeout(() => { refreshButton.textContent = "↻ 更新"; }, 1600);
+      }
       ready = true;
       main.inert = false;
       attempt = 0;
@@ -290,7 +309,7 @@ function connect() {
       custom = "";
       if (!pool().includes(topic)) topic = pool()[0];
     }
-    if (!unchanged) {
+    if (!unchanged || refreshed) {
       pick = null;
       draw();
     }

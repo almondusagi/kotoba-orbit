@@ -18,7 +18,7 @@ with sync_playwright() as pw:
  def join(p,name):
   p.fill('#nick',name);p.tap('#join')
  h=new()
- h.screenshot(path='../v3-home.png',full_page=True)
+ h.screenshot(path='../refresh-home.png',full_page=True)
  assert h.evaluate("navigator.serviceWorker.ready.then(()=>true)")
  assert h.evaluate("fetch('/manifest.webmanifest').then(r=>r.json()).then(m=>m.name)")=='ことば軌道'
  assert h.evaluate("Promise.all([180,192,512].map(n=>{let im=new Image();im.src='/orbit'+n+'.png';return im.decode().then(()=>im.naturalWidth)}))")==[180,192,512]
@@ -36,7 +36,7 @@ with sync_playwright() as pw:
  join(p,'あいうえおかきく');p.wait_for_selector('#copy')
  assert p.evaluate('g.me')==1
  h.tap('#setup');h.tap('[data-count="2"]')
- h.screenshot(path='../v3-topics.png',full_page=True)
+ h.screenshot(path='../refresh-topics.png',full_page=True)
  h.tap('#deal');p.wait_for_selector('[data-place]')
  p.tap('[data-place="1"]');p.fill('#word','編集中')
  p.locator('#word').dispatch_event('compositionstart')
@@ -45,8 +45,27 @@ with sync_playwright() as pw:
  assert p.input_value('#word')=='編集中' and p.evaluate('document.activeElement===word')
  assert '編集中' not in h.evaluate('JSON.stringify(g)')
  p.locator('#word').dispatch_event('compositionend')
- p.screenshot(path='../v3-editor.png')
- p.tap('#cancelWord');p.reload();p.tap('[data-place="1"]')
+ p.screenshot(path='../refresh-editor.png')
+ p.tap('#cancelWord')
+ assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+ assert h.evaluate('document.documentElement.scrollHeight<=innerHeight')
+ p.evaluate('ws.onmessage=null')
+ h.tap('[data-place="2"]');h.fill('#word','更新テスト');h.tap('#submitWord')
+ h.wait_for_function("g.words[2]==='更新テスト'")
+ assert not p.evaluate('g.order.includes(2)')
+ before=p.evaluate('g.values')
+ p.tap('#refresh')
+ p.wait_for_function("ready&&g.words[2]==='更新テスト'")
+ assert p.evaluate('g.values')==before
+ p.tap('[data-place="1"]');assert p.input_value('#word')=='編集中'
+ p.tap('#cancelWord')
+ p.set_viewport_size({'width':320,'height':480})
+ p.evaluate('scrollTo(0,9999)')
+ assert p.evaluate('scrollY>0 && document.querySelector("#lock").getBoundingClientRect().bottom<=innerHeight')
+ p.set_viewport_size({'width':320,'height':844})
+ p.screenshot(path='../refresh.png')
+ print('PASS refresh, cards, draft, short and tall viewports',flush=True)
+ p.reload();p.tap('[data-place="1"]')
  assert p.input_value('#word')=='編集中'
  p.tap('#submitWord');h.wait_for_function("g.words[1]==='編集中'")
  state=p.evaluate('g')
@@ -60,12 +79,12 @@ with sync_playwright() as pw:
  print('PASS draft, IME, offline and restore',flush=True)
  ctx=p.context
  p.close()
- h.evaluate("send('move',0,2)")
+ h.evaluate("send('move',0,1)")
  h.wait_for_function('g.order[2]===0')
  p=ctx.new_page();p.goto(url);p.wait_for_selector('#copy')
- assert p.evaluate('g.me')==1 and p.evaluate('g.order')==[1,2,0]
+ assert p.evaluate('g.me')==1 and p.evaluate('g.order')==[2,1,0]
  assert p.evaluate('g.values')==state['values']
- p.screenshot(path='../v3-320.png',full_page=True)
+ p.screenshot(path='../refresh-320.png',full_page=True)
  assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
  other=ctx.new_page();other.goto(url+'?home');other.tap('#resume')
  other.wait_for_selector('#copy')
@@ -78,11 +97,12 @@ with sync_playwright() as pw:
  h.context.set_offline(False);h.wait_for_function('ready&&g.lock')
  h.locator('.card').first.tap();other.wait_for_function('g.open.length===1')
  print('PASS restart, duplicate, host suspended, latest board',flush=True)
+ h.wait_for_selector('.face', state='attached')
  h.evaluate("""() => {
   const a=document.querySelector('.face')
   const motion=a.getAnimations().find(x=>x.animationName==='flip')
   if(!motion)throw new Error("no motion");if(motion){motion.pause();motion.currentTime=175}
  }""")
  assert h.evaluate('document.documentElement.scrollWidth<=innerWidth')
- h.screenshot(path='../v3-motion.png',full_page=True)
+ h.screenshot(path='../refresh-motion.png',full_page=True)
  print('PASS flip geometry',flush=True)
