@@ -23,10 +23,10 @@ with sync_playwright() as pw:
    h.wait_for_function(f'g.names.length==={N}')
    h.tap('#setup')
    h.tap(f'[data-count="{K}"]')
-   assert h.evaluate('new Set(topics).size')==250
+   assert h.evaluate('new Set(topics).size')==48
    if r==1:
     h.select_option('#category',index=1)
-    assert h.locator('#topicList option').count()==20
+    assert h.locator('#topicList option').count()==7
     h.tap('#random')
     h.select_option('#category',index=0)
    if r==1:h.fill('#custom','宇宙の休日')
@@ -36,7 +36,7 @@ with sync_playwright() as pw:
    for i,p in enumerate(pages):
     p.wait_for_selector('[data-place]')
     assert p.evaluate('g.names')==names
-    assert p.evaluate('g.topic')==('宇宙の休日' if r==1 else '寝坊の言い訳としての強さ')
+    assert p.evaluate('g.topic')==('宇宙の休日' if r==1 else '白いご飯との相性')
     v=p.evaluate('g.values')
     assert len(v)==T and [j for j,x in enumerate(v) if x]!=[] and [j for j,x in enumerate(v) if x]==list(range(i,T,N))
     for j in range(i,T,N):vals[j]=v[j]

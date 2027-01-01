@@ -1,9 +1,4 @@
-const topics =
-  "宇宙船に持ち込みたいもの|寝坊の言い訳としての強さ|月に出店したら人気の店|冷蔵庫にいたら驚く生き物|魔法で消したい家事|雨の日の小さな幸せ|朝に聞くと元気になる音|雲に名前をつけるなら強そうな名前|無人島で頼れる道具|秘密基地に欲しい設備|宝箱から出たら嬉しいもの|大人になって良さがわかる味|透明になったらしたいこと|猫が社長なら採用しそうな物|旅先で忘れると困るもの|給食に出たら沸く料理|枕にしたい柔らかさ|雪の日に恋しいもの|未来に残したい遊び|ロボットに任せたい仕事|休日のぜいたく度|深夜に負けそうな誘惑|お化けが怖がりそうな物|走ったら速そうな野菜|海の底にありそうな宝物|夢に出たら嬉しい景色|友達と分けたいおやつ|文化祭で行列ができそうな企画|道で拾ったら戸惑うもの|朝ごはんの主役感|勇者の相棒にしたい動物|夕焼けに似合う飲み物|持ち歩くと二度見される物|海辺で叫びたい言葉|巨大化したら困る日用品|百年後も使っていそうな物|夏の匂いを感じるもの|音だけでわかる料理|お城の門番に向く動物|家に帰った実感が湧く瞬間|砂漠で見つけたいもの|空を飛べたら行きたい場所|星座になったら映える形|一日だけ挑戦したい職業|遠足で人気者になれる持ち物|一瞬で眠れそうな場所|雨の代わりに降ったら嬉しいもの|遊園地で乗る勇気が必要なもの|突然話しかけてきたら怖い家具|小さくしてポケットに入れたいもの".split(
-    "|",
-  );
-categories["定番"] = topics.slice();
-topics.push(...Object.values(categories).slice(0, -1).flat());
+const topics = Object.values(categories).flat();
 let category = "すべて",
   custom = "";
 const pool = () => (category === "すべて" ? topics : categories[category]);
@@ -243,6 +238,7 @@ function connect() {
       return;
     }
     const reconnecting = !ready;
+    let sharePlanAfterRestore = false;
     if (reconnecting || !g || g.round !== n.round)
       lastPlanSent = JSON.stringify(n.plan);
     const refreshed = manualRefresh;
@@ -298,6 +294,17 @@ function connect() {
           selected: topic,
           random: randomPick,
         } = n.plan);
+        // Keep a pending choice from an older catalog as free text.
+        if (
+          (category !== "すべて" && !Object.hasOwn(categories, category)) ||
+          !pool().includes(topic)
+        ) {
+          custom = custom.trim() || topic;
+          category = "すべて";
+          topic = topics[0];
+          randomPick = false;
+          sharePlanAfterRestore = true;
+        }
       }
     }
     if (g && g.names.length !== n.names.length && config) {
@@ -346,6 +353,7 @@ function connect() {
     )
       boardPage = Math.floor((n.order.length - 1) / pageSize);
     g = n;
+    if (sharePlanAfterRestore) sharePlan();
     if (
       !config &&
       !unchanged &&
@@ -579,7 +587,9 @@ function preview(plan, players, round) {
     "</span></div>" +
     "<h2>" +
     esc(title) +
-    '</h2><div class="summary">' +
+    "</h2>" +
+    (scales.has(title) ? "<small>" + esc(scales.get(title)) + "</small>" : "") +
+    '<div class="summary">' +
     players +
     "人 × 1人" +
     plan.count +
@@ -744,7 +754,9 @@ function draw() {
         round +
         "</b><h2>" +
         esc(g.topic) +
-        "</h2><small>1 あまり感じない　→　100 とても感じる</small></section>" +
+        "</h2><small>" +
+        esc(scales.get(g.topic) || "1 あまり感じない　→　100 とても感じる") +
+        "</small></section>" +
         (large ? pages : "<div class=line>小さい<span>⟶</span>大きい</div>") +
         "<div class='deck " +
         (total > 8 ? "many" : "") +
