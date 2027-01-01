@@ -242,6 +242,9 @@ function connect() {
       else msg(n.warning);
       return;
     }
+    const reconnecting = !ready;
+    if (reconnecting || !g || g.round !== n.round)
+      lastPlanSent = JSON.stringify(n.plan);
     const refreshed = manualRefresh;
     if (!ready) {
       refreshButton.hidden = false;
@@ -280,11 +283,24 @@ function connect() {
     )
       play(n.failed);
     if (!g || g.round !== n.round) {
+      clearTimeout(planTimer);
       config = false;
+      composing = false;
+      randomPick = false;
+      custom = "";
       if (n.round) count = n.values.length / n.names.length;
+      if (n.me === 0 && n.plan) {
+        config = true;
+        ({
+          count,
+          category,
+          custom,
+          selected: topic,
+          random: randomPick,
+        } = n.plan);
+      }
     }
     if (g && g.names.length !== n.names.length && config) {
-      config = false;
       msg("参加人数が変わりました。メンバーを確認してください");
     }
     if (editor.open && (n.lock || n.round !== g?.round)) {
@@ -331,6 +347,7 @@ function connect() {
       boardPage = Math.floor((n.order.length - 1) / pageSize);
     g = n;
     if (
+      !config &&
       !unchanged &&
       n.round &&
       n.open.length &&
@@ -339,10 +356,32 @@ function connect() {
       custom = "";
       if (!pool().includes(topic)) topic = pool()[0];
     }
+    if (config && !newRound && n.me === 0 && $("#deal")) {
+      // Keep IME composition and cursor intact across echoes and new arrivals.
+      if ($("#party").dataset.size !== String(n.names.length)) {
+        const fragment = document.createElement("div");
+        fragment.innerHTML = partyMarkup(n);
+        $("#party").replaceWith(fragment.firstElementChild);
+      }
+      $("#deal").textContent = dealLabel(n.names.length);
+      if (reconnecting) sharePlan();
+      return;
+    }
+    if (
+      n.me !== 0 &&
+      n.plan &&
+      !newRound &&
+      $(".preview") &&
+      $("#party").dataset.size === String(n.names.length)
+    ) {
+      $(".preview").outerHTML = preview(n.plan, n.names.length, n.round);
+      return;
+    }
+    const firstPreview = n.me !== 0 && n.plan && !$(".preview");
     if (!unchanged || refreshed) {
       if (!keepPick) pick = null;
       draw();
-      if (newRound && n.round) window.scrollTo(0, 0);
+      if ((newRound && n.round) || firstPreview) window.scrollTo(0, 0);
       if (justOpened && !editor.open) {
         const latest = $(".latest");
         if (latest) {
@@ -405,11 +444,50 @@ let editing = null,
   pending = null,
   previous = "";
 const draftKey = () => ["draft", g.sid, g.round, g.me, editing].join(".");
+const privacyKey = "orbit.hideNumbers";
+let hiddenNumbers = read(privacyKey) === true;
+function cardNumber(i) {
+  return g.open.includes(i)
+    ? g.values[i]
+    : hiddenNumbers || i % g.names.length !== g.me
+      ? "✧"
+      : g.values[i];
+}
+function privacyUI() {
+  const active = !!g;
+  $("#brand").hidden = active;
+  $("#privacy").hidden = !active;
+  document.querySelectorAll("[data-privacy]").forEach((el) => {
+    el.setAttribute("aria-pressed", String(hiddenNumbers));
+    el.textContent = hiddenNumbers ? "非表示中 · 表示する" : "数字を隠す";
+  });
+  if (!active) return;
+  document
+    .querySelectorAll("[data-number]")
+    .forEach((el) => (el.textContent = cardNumber(+el.dataset.number)));
+  if (editor.open && editing != null)
+    $("#caption").textContent = "自分のカード " + cardNumber(editing);
+}
+document.querySelectorAll("[data-privacy]").forEach(
+  (el) =>
+    (el.onclick = () => {
+      hiddenNumbers = !hiddenNumbers;
+      if (!save(privacyKey, hiddenNumbers))
+        msg("表示設定を保存できませんでした");
+      privacyUI();
+    }),
+);
+window.addEventListener("storage", (e) => {
+  if (e.key === privacyKey) {
+    hiddenNumbers = read(privacyKey) === true;
+    privacyUI();
+  }
+});
 function editWord(i) {
   editing = i;
   pending = null;
   previous = g.words[i] || "";
-  $("#caption").textContent = "自分のカード " + g.values[i];
+  $("#caption").textContent = "自分のカード " + cardNumber(i);
   word.value = read(draftKey()) ?? previous;
   word.oncompositionstart = () => ($("#submitWord").disabled = true);
   word.oncompositionend = () => ($("#submitWord").disabled = false);
@@ -437,6 +515,7 @@ $("#submitWord").onclick = () => {
   });
 };
 editor.onclose = () => {
+  $("#caption").textContent = "";
   editing = null;
   pending = null;
   $("#wordStatus").textContent = "";
@@ -451,7 +530,7 @@ function send(action, a, b, extra = {}) {
         action,
         a,
         b,
-        topic: action === "deal" ? topic : undefined,
+        topic: action === "deal" ? custom.trim() || topic : undefined,
         count,
         players: g.names.length,
         round: g.round,
@@ -459,34 +538,70 @@ function send(action, a, b, extra = {}) {
       }),
     );
 }
+let randomPick = false,
+  composing = false,
+  planTimer,
+  lastPlanSent;
+function currentPlan() {
+  return { count, category, selected: topic, custom, random: randomPick };
+}
+function sharePlan(delay = 0) {
+  clearTimeout(planTimer);
+  if (!config || g.me !== 0 || composing) return;
+  if (delay) {
+    planTimer = setTimeout(() => sharePlan(), delay);
+    return;
+  }
+  const plan = currentPlan(),
+    key = JSON.stringify(plan);
+  // WebSocket frames are ordered, but an older echo can still be in flight.
+  if (ready && ws?.readyState === 1 && key !== lastPlanSent) {
+    send("plan", undefined, undefined, plan);
+    lastPlanSent = key;
+  }
+}
+function preview(plan, players, round) {
+  if (!plan) return '<p id="waiting">ホストが準備中です</p>';
+  const title = plan.custom.trim() || plan.selected;
+  const mode = plan.custom.trim()
+    ? "自由入力"
+    : plan.random
+      ? "ランダム"
+      : "リストから選択";
+  return (
+    '<section class="preview" aria-live="polite"><div class="line"><strong>ROUND ' +
+    (round + 1) +
+    " · 配布予定</strong>ホストが設定中</div>" +
+    '<div class="meta"><span>' +
+    esc(plan.category) +
+    "</span><span>" +
+    mode +
+    "</span></div>" +
+    "<h2>" +
+    esc(title) +
+    '</h2><div class="summary">' +
+    players +
+    "人 × 1人" +
+    plan.count +
+    "枚　計" +
+    players * plan.count +
+    "枚</div>" +
+    "<small>設定はホストだけが変更できます。配布までお待ちください。</small></section>"
+  );
+}
 const pageSize = 12;
 let boardPage = 0;
-function draw() {
-  let { names, me, round, values, order, open, lock, failed } = g,
-    host = !me,
+function dealLabel(players) {
+  return players + "人に配る（計" + players * count + "枚）";
+}
+function partyMarkup({ names, me, round, order, values }) {
+  const players = names.length,
     total = values.length,
-    players = names.length,
-    end = !!round && open.length === total,
-    owner = (i) => i % players,
-    label = (i) =>
-      total > players ? " " + "ABC"[Math.floor(i / players)] : "",
-    large = total > 15,
-    start = large ? boardPage * pageSize : 0,
-    shown = large ? Math.min(pageSize, total - start) : total,
-    cols = large
-      ? 4
-      : total <= 5
-        ? total
-        : total === 6
-          ? 3
-          : total <= 8
-            ? 4
-            : 5;
-  main.classList.toggle("large", large);
+    owner = (i) => i % players;
   const rosterOpen = round
     ? main.dataset.round === String(round) && !!$(".roster")?.open
     : ($(".roster")?.open ?? true);
-  main.dataset.round = String(round);
+
   const roster =
     players > 5
       ? "<details class=roster " +
@@ -514,6 +629,50 @@ function draw() {
           .join("") +
         "</div></details>"
       : null;
+  return (
+    '<div id="party" data-size="' +
+    players +
+    '">' +
+    (roster ??
+      "<p>合言葉 " +
+        g.sid.slice(0, 4).toUpperCase() +
+        "　·　" +
+        names
+          .map(
+            (n, i) => (i === 0 ? "♛ " : "") + (i === me ? "● " : "") + esc(n),
+          )
+          .join(" ・ ") +
+        "　" +
+        names.length +
+        "/20人</p>") +
+    "</div>"
+  );
+}
+function draw() {
+  privacyUI();
+  let { names, me, round, values, order, open, lock, failed } = g,
+    host = !me,
+    total = values.length,
+    players = names.length,
+    end = !!round && open.length === total,
+    owner = (i) => i % players,
+    label = (i) =>
+      total > players ? " " + "ABC"[Math.floor(i / players)] : "",
+    large = total > 15,
+    start = large ? boardPage * pageSize : 0,
+    shown = large ? Math.min(pageSize, total - start) : total,
+    cols = large
+      ? 4
+      : total <= 5
+        ? total
+        : total === 6
+          ? 3
+          : total <= 8
+            ? 4
+            : 5;
+  main.classList.toggle("large", large);
+  const party = partyMarkup(g);
+  main.dataset.round = String(round);
   const next = order.findIndex((i) => !open.includes(i));
   const pages = large
     ? "<div class=pages><div class=line>" +
@@ -568,18 +727,8 @@ function draw() {
     '<div class=line><a style="color:white" href="./?home">ホーム</a><b>' +
     room +
     "</b><button id=copy>招待URL</button></div>" +
-    (roster ??
-      "<p>合言葉 " +
-        g.sid.slice(0, 4).toUpperCase() +
-        "　·　" +
-        names
-          .map(
-            (n, i) => (i === 0 ? "♛ " : "") + (i === me ? "● " : "") + esc(n),
-          )
-          .join(" ・ ") +
-        "　" +
-        names.length +
-        "/20人</p>") +
+    party +
+    (!host && (!round || end) ? preview(g.plan, players, round) : "") +
     (!round && g.expires
       ? "<small>終了予定 " +
         new Date(g.expires).toLocaleString("ja-JP", {
@@ -622,7 +771,11 @@ function draw() {
                 (face ? "公開" : owner(i) === me ? "自分" : "伏せ") +
                 label(i) +
                 "</small>" +
-                (values[i] || "✧") +
+                '<span class="number" data-number="' +
+                i +
+                '">' +
+                cardNumber(i) +
+                "</span>" +
                 "<span>" +
                 esc(names[owner(i)]) +
                 "</span>" +
@@ -659,8 +812,10 @@ function draw() {
                       ">" +
                       esc(names[me]) +
                       label(i) +
-                      "<strong>" +
-                      n +
+                      '<strong data-number="' +
+                      i +
+                      '">' +
+                      cardNumber(i) +
                       "</strong>" +
                       (order.includes(i) ? "編集" : "ワード入力") +
                       "</button>",
@@ -686,7 +841,8 @@ function draw() {
                 ? "あと1人で準備できます"
                 : players + "人で枚数とお題を決める") +
             "</button>"
-          : "<section>1人あたりの枚数<div class=choice>" +
+          : '<section><small id="sharing">設定と自由入力中のお題は全員に表示されます</small>' +
+            "1人あたりの枚数<div class=choice>" +
             [1, 2, 3]
               .map(
                 (k) =>
@@ -724,9 +880,9 @@ function draw() {
             '</select><input id=custom maxlength=80 placeholder="または自由入力"><button id=deal ' +
             (names.length < 2 ? "disabled" : "") +
             ">" +
-            (end ? "次のラウンドへ" : players + "人に配る") +
+            dealLabel(players) +
             "</button></section>"
-        : "ホストが準備中です"
+        : ""
       : "");
   if (large) {
     const bar = $(".pages");
@@ -765,6 +921,7 @@ function draw() {
     $("#setup").onclick = () => {
       msg("");
       config = true;
+      sharePlan();
       draw();
       $("#deal").scrollIntoView({ block: "nearest" });
     };
@@ -772,6 +929,8 @@ function draw() {
     (el) =>
       (el.onclick = () => {
         count = +el.dataset.count;
+        $("#deal").textContent = dealLabel(g.names.length);
+        sharePlan();
         document
           .querySelectorAll("[data-count]")
           .forEach((b) => b.setAttribute("aria-pressed", String(b === el)));
@@ -784,7 +943,10 @@ function draw() {
     if ($("#" + action))
       $("#" + action).onclick = () => {
         if (action === "deal") {
-          topic = $("#custom").value.trim() || $("#topicList").value;
+          if (composing) return;
+          custom = $("#custom").value;
+          topic = $("#topicList").value;
+          sharePlan();
         }
         send(action);
       };
@@ -795,19 +957,39 @@ function draw() {
     $("#category").onchange = (e) => {
       category = e.target.value;
       topic = pool()[0];
+      randomPick = false;
       custom = "";
+      sharePlan();
       draw();
     };
     $("#random").onclick = () => {
       const choices = pool().filter((t) => t !== topic);
       list.value = topic = choices[Math.floor(Math.random() * choices.length)];
       field.value = custom = "";
+      randomPick = true;
+      sharePlan();
     };
     list.onchange = () => {
       topic = list.value;
       field.value = custom = "";
+      randomPick = false;
+      sharePlan();
     };
-    field.oninput = () => (custom = field.value);
+    field.addEventListener("compositionstart", () => {
+      composing = true;
+      clearTimeout(planTimer);
+      $("#deal").disabled = true;
+    });
+    field.addEventListener("compositionend", () => {
+      composing = false;
+      $("#deal").disabled = false;
+      custom = field.value;
+      sharePlan(300);
+    });
+    field.oninput = (e) => {
+      custom = field.value;
+      if (!e.isComposing && !composing) sharePlan(300);
+    };
   }
   document.querySelectorAll(".card").forEach((el, offset) => {
     const j = start + offset;

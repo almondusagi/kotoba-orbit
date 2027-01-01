@@ -120,13 +120,37 @@ export class Room {
       let { order, open, numbers } = g,
         { action, a, b } = m;
       if (m.round !== g.round) return;
-      if (
+      const preparing = !g.round || open.length === numbers.length;
+      if (action === "plan") {
+        const { category, selected, custom, random } = m;
+        if (
+          id !== 0 ||
+          !preparing ||
+          g.names.length < 2 ||
+          ![1, 2, 3].includes(m.count) ||
+          ![category, selected, custom].every(
+            (v) => typeof v === "string" && v.length <= 80,
+          ) ||
+          !selected.trim() ||
+          !category.trim() ||
+          typeof random !== "boolean"
+        )
+          return s.send(
+            JSON.stringify({ warning: "準備中のホストだけが設定できます" }),
+          );
+        const plan = { count: m.count, category, selected, custom, random };
+        if (JSON.stringify(g.plan) === JSON.stringify(plan)) return;
+        g.plan = plan;
+      } else if (
         action === "deal" &&
         !id &&
         g.names.length >= 2 &&
         m.players === g.names.length &&
         [1, 2, 3].includes(m.count) &&
-        (!g.round || open.length === numbers.length) &&
+        preparing &&
+        (!g.plan ||
+          (m.count === g.plan.count &&
+            m.topic === (g.plan.custom.trim() || g.plan.selected))) &&
         typeof m.topic === "string" &&
         m.topic.trim() &&
         m.topic.length <= 80
@@ -144,6 +168,7 @@ export class Room {
             )[0],
         );
         g.words = {};
+        delete g.plan;
         g.round++;
         g.order = [];
         g.open = [];
