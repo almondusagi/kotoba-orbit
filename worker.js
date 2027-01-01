@@ -34,6 +34,8 @@ export class Room {
       return s.close(1008);
     }
     if (!m || typeof m !== "object") return s.close(1008);
+    if (m.action === "ping" && s.deserializeAttachment()?.version === 3)
+      return s.send('{"pong":true}');
     let g = this.db.get("state"),
       id = s.deserializeAttachment()?.id;
     const code = this.ctx.getTags(s)[0];
@@ -86,7 +88,7 @@ export class Room {
           return s.close(4000, "コードが使用中です");
         if (g.round)
           return s.close(4000, "開始済みです。新しい部屋で参加してください");
-        if (g.names.length >= 5) return s.close(4000, "満員です");
+        if (g.names.length >= 20) return s.close(4000, "満員です");
         if (
           typeof name !== "string" ||
           !name.trim() ||
@@ -114,7 +116,7 @@ export class Room {
         s.deserializeAttachment().sid !== g.sid
       )
         return s.close(4000, "ページを再読み込みしてください");
-      if (m.action === "ping") return s.send('{"pong":true}');
+
       let { order, open, numbers } = g,
         { action, a, b } = m;
       if (m.round !== g.round) return;
@@ -198,12 +200,15 @@ export class Room {
           }),
         );
     }
-    if (m.action !== "enter" || !g.rev || g.names.length !== g.memberCount)
+    const changed =
+      m.action !== "enter" || !g.rev || g.names.length !== g.memberCount;
+    if (changed) {
       g.rev++;
-    g.memberCount = g.names.length;
-    this.db.put("state", g);
+      g.memberCount = g.names.length;
+      this.db.put("state", g);
+    }
     let { keys, numbers, ...view } = g;
-    for (let socket of this.ctx.getWebSockets()) {
+    for (let socket of changed ? this.ctx.getWebSockets() : [s]) {
       let peer = socket.deserializeAttachment();
       if (peer?.retired) continue;
       if (peer && (peer.version !== 3 || peer.sid !== g.sid)) {

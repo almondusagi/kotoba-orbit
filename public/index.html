@@ -17,13 +17,28 @@
     * {
       box-sizing: border-box;
     }
-    html,body { overscroll-behavior-y: none; }
-    main > :last-child { margin-bottom:0 }
-    #sound { margin-left:auto }
-    #refresh { color:#79efd9;min-width:68px;min-height:44px }
-    @media(max-width:360px){
-      header:has(#refresh:not([hidden])) span{font-size:15px}
-      header button:is(#sound,#refresh){padding-inline:7px}
+    html,
+    body {
+      overscroll-behavior-y: none;
+    }
+    main > :last-child {
+      margin-bottom: 0;
+    }
+    #sound {
+      margin-left: auto;
+    }
+    #refresh {
+      color: #79efd9;
+      min-width: 68px;
+      min-height: 44px;
+    }
+    @media (max-width: 360px) {
+      header:has(#refresh:not([hidden])) span {
+        font-size: 15px;
+      }
+      header button:is(#sound, #refresh) {
+        padding-inline: 7px;
+      }
     }
     body {
       margin: auto;
@@ -359,6 +374,116 @@
     main .line a {
       padding: 11px 0;
     }
+
+    .roster {
+      margin: 4px auto;
+      color: #d8d5fb;
+      font-size: 13px;
+    }
+    .roster summary {
+      padding: 12px 0;
+      cursor: pointer;
+    }
+    .members {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      text-align: left;
+      gap: 5px;
+    }
+    .members span {
+      background: #ffffff0e;
+      padding: 5px;
+      border-radius: 8px;
+    }
+    .pages {
+      position: sticky;
+      top: env(safe-area-inset-top);
+      z-index: 3;
+      background: #181937;
+      border-radius: 14px;
+      padding: 4px;
+      box-shadow: 0 4px 12px #10112b99;
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
+    .pages nav {
+      display: flex;
+      gap: 4px;
+      margin-top: 3px;
+    }
+    .pages button {
+      margin: 0;
+      min-height: 44px;
+      padding: 3px 1px;
+      min-width: 0;
+      background: #35355d;
+      color: #ebeaff;
+      font-size: 13px;
+      border-radius: 10px;
+    }
+    .pages [aria-current="true"] {
+      background: #79efd9;
+      color: #11132e;
+    }
+    .pages .jump {
+      flex: none;
+      white-space: nowrap;
+      width: auto;
+      padding: 4px 9px;
+      color: #ffda71;
+    }
+    .pages .line {
+      justify-content: space-evenly;
+    }
+    .pages small {
+      display: block;
+      font-size: 10px;
+      color: inherit;
+    }
+    .large .deck .card,
+    .large .deck .slot {
+      min-height: 108px;
+    }
+    .large .deck .card small {
+      font-size: 11px;
+    }
+    .large .deck {
+      scroll-margin-top: 124px;
+    }
+    .large .hand strong {
+      font-size: 20px;
+    }
+    .large .hand button {
+      padding: 6px 1px;
+      font-size: 12px;
+    }
+    .large #lock {
+      font-size: 14px;
+      padding: 12px;
+    }
+    .large .card[disabled] {
+      opacity: 1;
+    }
+    .large .face.latest {
+      outline: 2px solid #ffda71;
+      outline-offset: 1px;
+    }
+    .large .face {
+      animation: none;
+    }
+    .large .face.latest {
+      animation: flip 0.38s;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .large .face.latest {
+        animation: none;
+      }
+    }
+    @media (max-height: 540px) {
+      .pages {
+        position: static;
+      }
+    }
   </style>
   <header>
     <span>◌ ✦ ことば軌道</span><button id="sound">♪ 音をオン</button>
@@ -368,7 +493,7 @@
   <main>
     <i>✧</i><i>?</i><i>✦</i>
     <h1>ことば軌道</h1>
-    <b>2〜5人で遊ぶ協力ゲーム</b>
+    <b>2〜20人で遊ぶ協力ゲーム</b>
     <p>
       数字はひみつ。言葉で例えて、相談しよう。<br />小さい順に並べられたら全員の勝ち！
     </p>
@@ -404,5 +529,5 @@
     ><button id="cancelWord">下書きを残して戻る</button>
   </dialog>
   <script src="/topics.js?v=3"></script>
-  <script src="game.js?v=4"></script>
+  <script src="game.js?v=5"></script>
 </html>

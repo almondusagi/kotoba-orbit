@@ -84,7 +84,8 @@ let session,
   stopped = false;
 const buttonHome = '<a style="color:white" href="./?home">ホームへ</a>';
 const refreshButton = $("#refresh");
-let manualRefresh = false, feedbackTimer;
+let manualRefresh = false,
+  feedbackTimer;
 refreshButton.onclick = () => {
   if (!g || stopped) return;
   clearTimeout(feedbackTimer);
@@ -248,7 +249,9 @@ function connect() {
         manualRefresh = false;
         refreshButton.disabled = false;
         refreshButton.textContent = "✓ 最新";
-        feedbackTimer = setTimeout(() => { refreshButton.textContent = "↻ 更新"; }, 1600);
+        feedbackTimer = setTimeout(() => {
+          refreshButton.textContent = "↻ 更新";
+        }, 1600);
       }
       ready = true;
       main.inert = false;
@@ -299,6 +302,33 @@ function connect() {
       editor.close();
     }
     const unchanged = g && g.rev === n.rev;
+    const newRound = !g || n.round !== g.round;
+    const keepPick =
+      !newRound &&
+      !n.lock &&
+      !refreshed &&
+      g.order.every((v, k) => n.order[k] === v);
+    const justOpened =
+      n.values.length > 15 &&
+      n.open.length &&
+      !newRound &&
+      n.open.length > g.open.length;
+    if (newRound || (!g.lock && n.lock)) boardPage = 0;
+    if (
+      n.values.length > 15 &&
+      n.open.length &&
+      (!g || n.open.length !== g.open.length || n.round !== g.round)
+    )
+      boardPage = Math.floor(n.order.indexOf(n.open.at(-1)) / pageSize);
+    if (
+      n.values.length > 15 &&
+      g &&
+      g.round === n.round &&
+      !n.lock &&
+      n.order.length > g.order.length &&
+      n.order.at(-1) % n.names.length === n.me
+    )
+      boardPage = Math.floor((n.order.length - 1) / pageSize);
     g = n;
     if (
       !unchanged &&
@@ -310,8 +340,20 @@ function connect() {
       if (!pool().includes(topic)) topic = pool()[0];
     }
     if (!unchanged || refreshed) {
-      pick = null;
+      if (!keepPick) pick = null;
       draw();
+      if (newRound && n.round) window.scrollTo(0, 0);
+      if (justOpened && !editor.open) {
+        const latest = $(".latest");
+        if (latest) {
+          const rect = latest.getBoundingClientRect();
+          if (
+            rect.top < $(".pages").getBoundingClientRect().bottom ||
+            rect.bottom > innerHeight
+          )
+            latest.scrollIntoView({ block: "center" });
+        }
+      }
     }
   };
 }
@@ -417,6 +459,8 @@ function send(action, a, b, extra = {}) {
       }),
     );
 }
+const pageSize = 12;
+let boardPage = 0;
 function draw() {
   let { names, me, round, values, order, open, lock, failed } = g,
     host = !me,
@@ -426,20 +470,116 @@ function draw() {
     owner = (i) => i % players,
     label = (i) =>
       total > players ? " " + "ABC"[Math.floor(i / players)] : "",
-    cols = total <= 5 ? total : total === 6 ? 3 : total <= 8 ? 4 : 5;
+    large = total > 15,
+    start = large ? boardPage * pageSize : 0,
+    shown = large ? Math.min(pageSize, total - start) : total,
+    cols = large
+      ? 4
+      : total <= 5
+        ? total
+        : total === 6
+          ? 3
+          : total <= 8
+            ? 4
+            : 5;
+  main.classList.toggle("large", large);
+  const rosterOpen = round
+    ? main.dataset.round === String(round) && !!$(".roster")?.open
+    : ($(".roster")?.open ?? true);
+  main.dataset.round = String(round);
+  const roster =
+    players > 5
+      ? "<details class=roster " +
+        (rosterOpen ? "open" : "") +
+        "><summary>合言葉 " +
+        g.sid.slice(0, 4).toUpperCase() +
+        "　·　メンバー " +
+        players +
+        "/20人</summary><div class=members>" +
+        names
+          .map(
+            (name, i) =>
+              "<span>" +
+              (i === 0 ? "♛ " : "") +
+              (i === me ? "● " : "") +
+              esc(name) +
+              (round
+                ? "　" +
+                  order.filter((x) => owner(x) === i).length +
+                  "/" +
+                  total / players
+                : "") +
+              "</span>",
+          )
+          .join("") +
+        "</div></details>"
+      : null;
+  const next = order.findIndex((i) => !open.includes(i));
+  const pages = large
+    ? "<div class=pages><div class=line>" +
+      (lock
+        ? (failed ? "失敗 · " : end ? "成功 · " : "") +
+          "公開 " +
+          open.length +
+          "/" +
+          total +
+          (next >= 0
+            ? '<button class=jump data-page="' +
+              Math.floor(next / pageSize) +
+              '">未公開 #' +
+              (next + 1) +
+              " へ</button>"
+            : "")
+        : pick != null
+          ? "#" +
+            (order.indexOf(pick) + 1) +
+            " " +
+            esc(names[owner(pick)]) +
+            label(pick) +
+            " → 移動先を選択<button class=jump id=cancelPick>解除</button>"
+          : "提出 " + order.length + "/" + total + "　·　小さい順に左上から") +
+      '</div><nav aria-label="カードの範囲">' +
+      Array.from({ length: Math.ceil(total / pageSize) }, (_, k) => {
+        const from = k * pageSize,
+          to = Math.min(total, from + pageSize);
+        const group = order.slice(from, to);
+        const progress = lock
+          ? group.filter((id) => open.includes(id)).length
+          : group.length;
+        return (
+          '<button data-page="' +
+          k +
+          '" aria-current="' +
+          (k === boardPage) +
+          '">' +
+          (from + 1) +
+          "–" +
+          to +
+          "<small>" +
+          progress +
+          "/" +
+          (to - from) +
+          "</small></button>"
+        );
+      }).join("") +
+      "</nav></div>"
+    : "";
   main.innerHTML =
     '<div class=line><a style="color:white" href="./?home">ホーム</a><b>' +
     room +
     "</b><button id=copy>招待URL</button></div>" +
-    "<p>合言葉 " +
-    g.sid.slice(0, 4).toUpperCase() +
-    "　·　" +
-    names
-      .map((n, i) => (i === 0 ? "♛ " : "") + (i === me ? "● " : "") + esc(n))
-      .join(" ・ ") +
-    "　" +
-    names.length +
-    "/5人</p>" +
+    (roster ??
+      "<p>合言葉 " +
+        g.sid.slice(0, 4).toUpperCase() +
+        "　·　" +
+        names
+          .map(
+            (n, i) => (i === 0 ? "♛ " : "") + (i === me ? "● " : "") + esc(n),
+          )
+          .join(" ・ ") +
+        "　" +
+        names.length +
+        "/20人</p>") +
     (!round && g.expires
       ? "<small>終了予定 " +
         new Date(g.expires).toLocaleString("ja-JP", {
@@ -456,26 +596,29 @@ function draw() {
         "</b><h2>" +
         esc(g.topic) +
         "</h2><small>1 あまり感じない　→　100 とても感じる</small></section>" +
-        "<div class=line>小さい<span>⟶</span>大きい</div><div class='deck " +
+        (large ? pages : "<div class=line>小さい<span>⟶</span>大きい</div>") +
+        "<div class='deck " +
         (total > 8 ? "many" : "") +
         "' style='grid-template-columns:repeat(" +
         cols +
         ",minmax(0,1fr))'>" +
-        Array.from({ length: total }, (_, j) => {
+        Array.from({ length: shown }, (_, offset) => {
+          const j = start + offset;
           let i = order[j],
             face = open.includes(i);
           return i == null
-            ? "<div class=slot>＋</div>"
+            ? "<div class=slot>" + (large ? "#" + (j + 1) : "＋") + "</div>"
             : '<button data-id="' +
                 i +
                 '" style="--c:' +
                 ["#ffd65e", "#75e5cf", "#ff9db2", "#9acaff", "#d5adff"][
-                  owner(i)
+                  owner(i) % 5
                 ] +
                 '" class="card ' +
-                (face ? "face" : "") +
+                (face ? "face" + (open.at(-1) === i ? " latest" : "") : "") +
                 (pick === i ? " pick" : "") +
                 '"><small>' +
+                (large ? "#" + (j + 1) + " " : "") +
                 (face ? "公開" : owner(i) === me ? "自分" : "伏せ") +
                 label(i) +
                 "</small>" +
@@ -530,7 +673,7 @@ function draw() {
               "/" +
               total +
               "</button>")
-      : "<h2>みんなを招待しよう</h2><p>2〜5人で遊べます。開始後はメンバー固定です。</p>") +
+      : "<h2>みんなを招待しよう</h2><p>2〜20人で遊べます。開始後はメンバー固定です。</p>") +
     (!round || end
       ? host
         ? !config
@@ -585,6 +728,31 @@ function draw() {
             "</button></section>"
         : "ホストが準備中です"
       : "");
+  if (large) {
+    const bar = $(".pages");
+    if (!lock) {
+      const hand = $(".hand");
+      bar.before(hand.previousElementSibling, hand);
+      if (order.length === total) bar.before($("#lock"));
+    }
+    if ($("#cancelPick"))
+      $("#cancelPick").onclick = () => {
+        pick = null;
+        draw();
+      };
+    document.querySelectorAll("[data-page]").forEach(
+      (btn) =>
+        (btn.onclick = () => {
+          boardPage = Number(btn.dataset.page);
+          draw();
+          const target = btn.classList.contains("jump")
+            ? document.querySelector('[data-id="' + order[next] + '"]')
+            : null;
+          if (target) target.scrollIntoView({ block: "center" });
+          else $(".deck").scrollIntoView({ block: "start" });
+        }),
+    );
+  }
   $("#copy").onclick = async (e) => {
     try {
       await navigator.clipboard.writeText(location.href);
@@ -641,7 +809,8 @@ function draw() {
     };
     field.oninput = () => (custom = field.value);
   }
-  document.querySelectorAll(".card").forEach((el, j) => {
+  document.querySelectorAll(".card").forEach((el, offset) => {
+    const j = start + offset;
     let i = order[j];
     el.onpointerdown = (e) => (down = e.clientX);
     el.onpointerup = (e) => {
